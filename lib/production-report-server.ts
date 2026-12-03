@@ -46,9 +46,6 @@ export type ProductionReport = {
   kpis: ShowKpis;
   /** Compte artiste (quote-parts versées, solde). */
   account: ArtistAccountView;
-  /** Total des dépenses déjà payées sur les dates à venir (Stan 2026-11-02) :
-   *  détail dans `account.upcomingCostItems`, déduites du solde artiste. */
-  paidUpcomingTotal: number;
 };
 
 export async function getProductionReport(
@@ -73,7 +70,6 @@ export async function getProductionReport(
     account,
     kpis: computeKpis(production.deals, "realized"),
     finance: financeOf(production.deals.filter((d) => d.isPast)),
-    paidUpcomingTotal: account.upcomingCostItems.reduce((s, e) => s + e.amount, 0),
   };
 }
 

@@ -13,9 +13,10 @@
 //     solde négatif n'est dû que s'il le reste après cette compensation. En
 //     fin d'exploitation, un solde négatif est dû par l'artiste (il le
 //     rembourse : REFUND, « solde d'exploitation »).
-//   - Dépenses déjà payées sur des dates à venir (Stan 2026-11-02) : déduites
-//     du solde tant que la date n'est pas jouée ; une fois jouée, elles passent
-//     dans le résultat de la date (donc dans la part acquise).
+//   - Dépenses déjà payées sur des dates à venir : PAS déduites du solde
+//     (Stan 2026-12-03, annule la règle du 2026-11-02) — photo à date, on doit
+//     ce qui est dû sur les dates jouées ; elles entrent dans le résultat de la
+//     date une fois jouée.
 //   - Avance de trésorerie de l'artiste (CASH_ADVANCE, Stan 2026-10-12) :
 //     Pangee la doit à l'artiste, rendue comme les frais avancés.
 //   - Frais avancés par l'artiste (Stan 2026-10-12) : dus dès la saisie (pas
@@ -100,6 +101,34 @@ export function movementDatesText(
     .join(" · ");
 }
 
+/** Sens d'un mouvement pour le compte : + reçu de l'artiste, − versé à l'artiste. */
+export function movementSign(kind: AccountMovement["kind"]): 1 | -1 {
+  return kind === "REFUND" || kind === "CASH_ADVANCE" ? 1 : -1;
+}
+
+/**
+ * Libellé court d'un mouvement dans les bilans (Stan 2026-12-03) : pour un
+ * versement de quote-part, seulement les dates concernées — la colonne dit
+ * déjà « Versements ».
+ */
+export function movementShortText(
+  m: {
+    kind: AccountMovement["kind"];
+    advanceAmount: number;
+    note: string | null;
+    settledLabels: string[];
+    partials: Array<{ label: string; amount: number }>;
+  },
+  fmt: (n: number) => string,
+): string {
+  const dates = movementDatesText(m, fmt);
+  const parts =
+    m.kind === "PAYMENT"
+      ? [dates, m.advanceAmount > 0 && `dont frais avancés ${fmt(m.advanceAmount)}`, m.note]
+      : [ARTIST_MOVEMENT_LABEL[m.kind], dates, m.note];
+  return parts.filter(Boolean).join(" · ") || ARTIST_MOVEMENT_LABEL[m.kind];
+}
+
 /** Frais avancé par l'artiste (charge d'une date ou frais général). */
 export type AccountAdvance = { amount: number };
 
@@ -121,8 +150,6 @@ export type ArtistAccount = {
   collectionOffset: number;
   /** Reste de `pendingCollection`, à verser une fois la billetterie reçue. */
   payableOnCollection: number;
-  /** Dépenses déjà payées sur des dates à venir (part supportée par l'artiste). */
-  upcomingCosts: number;
   /** Part artiste estimée sur toute l'exploitation. */
   forecast: number;
   /** Quote-parts versées (hors remboursement de frais). */
@@ -154,7 +181,6 @@ export function computeArtistAccount(
   deals: AccountDeal[],
   movements: AccountMovement[],
   advanceItems: AccountAdvance[] = [],
-  upcomingCosts = 0,
 ): ArtistAccount {
   // Dates annulées : comptées seulement si elles portent un montant (frais
   // réellement engagés) — même règle que le bilan d'exploitation.
@@ -204,7 +230,7 @@ export function computeArtistAccount(
   const acquired = round2(sum(played));
   const callable = round2(sum(callableDeals));
   const pendingCollection = round2(acquired - callable);
-  const beforeOffset = round2(callable - net - upcomingCosts);
+  const beforeOffset = round2(callable - net);
   const collectionOffset = round2(Math.min(Math.max(0, -beforeOffset), Math.max(0, pendingCollection)));
   const quotePartBalance = round2(beforeOffset + collectionOffset);
   return {
@@ -213,7 +239,6 @@ export function computeArtistAccount(
     pendingCollection,
     collectionOffset,
     payableOnCollection: round2(pendingCollection - collectionOffset),
-    upcomingCosts: round2(upcomingCosts),
     forecast: round2(sum(active)),
     upcoming: active.filter((d) => !d.isPast).length,
     cashAdvances: round2(cashAdvances),

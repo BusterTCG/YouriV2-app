@@ -11,7 +11,9 @@ import {
   costRowLabel,
   costRowValue,
   dateFillRate,
+  dateSettlement,
   dateVenueLabel,
+  type DateSettlement,
   detailColumns,
   reportNotes,
   resultLabels,
@@ -19,9 +21,9 @@ import {
 } from "@/lib/production-report";
 import type { ProductionReport } from "@/lib/production-report-server";
 import {
-  ARTIST_MOVEMENT_LABEL as MOVEMENT_LABEL,
   artistStatement,
-  movementDatesText,
+  movementShortText,
+  movementSign,
 } from "@/lib/finance/artist-account";
 import { KpiTiles } from "@/components/shows/kpi-visuals";
 import {
@@ -59,10 +61,8 @@ export function ProductionReportPrint({ r }: { r: ProductionReport }) {
     ...columns.costs.map((c) => costRowLabel(c, true)),
     coprod ? "Bénéfice" : "Net artiste",
     ...(coprod ? ["Part Pangee", "Part artiste"] : []),
+    "Réglé",
   ];
-  // Sections présentes seulement si elles ont du contenu.
-  const paidUpcoming = r.account.upcomingCostItems;
-  const extra = paidUpcoming.length > 0 ? 1 : 0;
   const statement = artistStatement(r.account);
   const owedToArtist = Math.round(statement.total) > 0;
 
@@ -134,6 +134,7 @@ export function ProductionReportPrint({ r }: { r: ProductionReport }) {
                     {fill != null && <span className="text-slate-500"> ({fill}%)</span>}
                   </td>
                   <MoneyCells f={d.finance} columns={columns} coprod={coprod} />
+                  <SettlementCell s={dateSettlement(d, r.account, formatEur)} />
                 </tr>
               );
             })}
@@ -144,43 +145,18 @@ export function ProductionReportPrint({ r }: { r: ProductionReport }) {
               <Num v={r.audience.performances} />
               <Num v={r.audience.paying} />
               <MoneyCells f={r.finance} columns={columns} coprod={coprod} />
+              <td />
             </tr>
           </tbody>
         </table>
       </Section>
 
-      {extra > 0 && (
-        <Section title="3. Dépenses déjà payées sur dates à venir">
-          <table className="text-sm tabular-nums">
-            <thead>
-              <HeadRow cols={["Date", "Libellé", "Montant"]} />
-            </thead>
-            <tbody>
-              {paidUpcoming.map((e) => (
-                <tr key={e.id} className="border-b border-slate-200">
-                  <td className="py-1 pl-1 pr-6 whitespace-nowrap capitalize">{e.dateLabel}</td>
-                  <td className="py-1 pl-1 pr-10">{e.label}</td>
-                  <td className="py-1 px-1 text-right">{formatEur(e.amount)}</td>
-                </tr>
-              ))}
-              <tr className="font-semibold bg-slate-100">
-                <td className="py-1 px-1" colSpan={2}>Total</td>
-                <td className="py-1 px-1 text-right">{formatEur(r.paidUpcomingTotal)}</td>
-              </tr>
-            </tbody>
-          </table>
-        </Section>
-      )}
-
-      <Section title={`${3 + extra}. Compte artiste`}>
+      <Section title="3. Compte artiste">
         <div className="grid gap-6 items-start" style={{ gridTemplateColumns: "1fr 1.3fr" }}>
           <table className="w-full text-sm tabular-nums">
             <tbody>
               {[
                 ["Part artiste (dates jouées)", r.account.acquired],
-                ...(Math.round(r.account.upcomingCosts) !== 0
-                  ? [[`Déjà payé sur dates à venir${coprod ? " (part artiste)" : ""}`, -r.account.upcomingCosts] as [string, number]]
-                  : []),
                 ["Quote-parts versées", -r.account.paid],
                 ...(r.account.refunded ? [["Déficit réglé par l'artiste", r.account.refunded] as [string, number]] : []),
                 ...(r.account.advances
@@ -232,28 +208,30 @@ export function ProductionReportPrint({ r }: { r: ProductionReport }) {
           {r.account.movements.length > 0 && (
             <table className="w-full text-sm tabular-nums">
               <thead>
-                <HeadRow cols={["Date", "Libellé", "Montant"]} />
+                <HeadRow cols={["Date", "Versements", "Montant"]} />
               </thead>
               <tbody>
                 {r.account.movements.map((m) => (
-                  <tr key={m.id} className="border-b border-slate-200">
+                  <tr key={m.id} className="border-b border-slate-200 align-top">
                     <td className="py-1 px-1 whitespace-nowrap">{format(m.date, "dd/MM/yyyy")}</td>
-                    <td className="py-1 px-1">
-                      {MOVEMENT_LABEL[m.kind]}
-                      {m.kind === "PAYMENT" && m.advanceAmount > 0 && (
-                        <span className="text-slate-500"> (dont frais avancés {formatEur(m.advanceAmount)})</span>
-                      )}
-                      {movementDatesText(m, formatEur) && (
-                        <span className="text-slate-500"> · {movementDatesText(m, formatEur)}</span>
-                      )}
-                      {m.note && <span className="text-slate-500"> — {m.note}</span>}
-                    </td>
-                    <td className="py-1 px-1 text-right">
-                      {m.kind === "REFUND" || m.kind === "CASH_ADVANCE" ? "+ " : "− "}
+                    <td className="py-1 px-1 text-xs">{movementShortText(m, formatEur)}</td>
+                    <td className="py-1 px-1 text-right whitespace-nowrap">
+                      {movementSign(m.kind) > 0 ? "+ " : "− "}
                       {formatEur(m.amount)}
                     </td>
                   </tr>
                 ))}
+                <tr className="font-semibold bg-slate-100">
+                  <td className="py-1 px-1" colSpan={2}>
+                    Total des versements
+                  </td>
+                  <td className="py-1 px-1 text-right whitespace-nowrap">
+                    {(() => {
+                      const t = r.account.movements.reduce((s, m) => s + movementSign(m.kind) * m.amount, 0);
+                      return `${t > 0 ? "+ " : t < 0 ? "− " : ""}${formatEur(Math.abs(t))}`;
+                    })()}
+                  </td>
+                </tr>
               </tbody>
             </table>
           )}
@@ -261,7 +239,7 @@ export function ProductionReportPrint({ r }: { r: ProductionReport }) {
       </Section>
 
       {p.overheads.length > 0 && (
-        <Section title={`${4 + extra}. Frais généraux`}>
+        <Section title="4. Frais généraux">
           <table className="text-sm tabular-nums" style={{ width: "60%" }}>
             <thead>
               <HeadRow cols={["Date", "Libellé", "Montant", "Statut"]} />
@@ -333,5 +311,22 @@ function MoneyCells({
         </>
       )}
     </>
+  );
+}
+
+/** Pastille de règlement de la part artiste (Stan 2026-12-03). */
+const SETTLEMENT_STYLE: Record<DateSettlement["state"], { icon: string; color: string }> = {
+  paid: { icon: "✓", color: "#047857" },
+  partial: { icon: "◐", color: "#b45309" },
+  due: { icon: "○", color: "#b91c1c" },
+};
+
+function SettlementCell({ s }: { s: DateSettlement | null }) {
+  if (!s) return <td className="py-1 px-1 text-right text-slate-400">—</td>;
+  const st = SETTLEMENT_STYLE[s.state];
+  return (
+    <td className="py-1 px-1 text-right whitespace-nowrap font-medium" style={{ color: st.color }}>
+      {st.icon} {s.label}
+    </td>
   );
 }

@@ -33,6 +33,7 @@ import {
   costRowLabel,
   costRowValue,
   dateFillRate,
+  dateSettlement,
   dateVenueLabel,
   detailColumns,
   reportNotes,
@@ -41,9 +42,9 @@ import {
 } from "@/lib/production-report";
 import type { ProductionReport } from "@/lib/production-report-server";
 import {
-  ARTIST_MOVEMENT_LABEL as MOVEMENT_LABEL,
   artistStatement,
-  movementDatesText,
+  movementShortText,
+  movementSign,
 } from "@/lib/finance/artist-account";
 
 export async function buildProductionReportXlsx(r: ProductionReport): Promise<Buffer> {
@@ -94,37 +95,13 @@ export async function buildProductionReportXlsx(r: ProductionReport): Promise<Bu
     r.rates,
   );
 
-  // Dépenses déjà payées sur dates à venir (section seulement si elle a du contenu)
-  const { showSplit: coprod } = resultLabels(r.rates);
-  const paidUpcoming = r.account.upcomingCostItems;
-  const extra = paidUpcoming.length > 0 ? 1 : 0;
-  if (extra) {
-    row += 2;
-    sectionTitle(ws, row, "2. DÉPENSES DÉJÀ PAYÉES SUR DATES À VENIR", 5);
-    tableHeader(ws, row + 1, ["Libellé", "Date", "Montant"]);
-    row += 1;
-    for (const e of paidUpcoming) {
-      row++;
-      text(ws, `A${row}`, e.label);
-      text(ws, `B${row}`, e.dateLabel);
-      num(ws, `C${row}`, e.amount, EUR);
-    }
-    row++;
-    text(ws, `A${row}`, "Total", { bold: true });
-    num(ws, `C${row}`, r.paidUpcomingTotal, EUR, true);
-    fillRow(ws, row, SUBTOTAL_BG, 3);
-  }
-
   // Compte artiste
   row += 2;
-  sectionTitle(ws, row, `${2 + extra}. COMPTE ARTISTE`, 5);
+  sectionTitle(ws, row, "2. COMPTE ARTISTE", 5);
   const acc = r.account;
   const statement = artistStatement(acc);
   row = writeStatTable(ws, row + 1, ["Compte artiste", "Montant"], [
     { label: "Part artiste (dates jouées)", values: [acc.acquired], fmt: EUR },
-    ...(Math.round(acc.upcomingCosts) !== 0
-      ? [{ label: `Déjà payé sur dates à venir${coprod ? " (part artiste)" : ""}`, values: [-acc.upcomingCosts], fmt: EUR }]
-      : []),
     { label: "Quote-parts versées", values: [-acc.paid], fmt: EUR },
     { label: "Déficit réglé par l'artiste", values: [acc.refunded], fmt: EUR },
     ...(acc.advances
@@ -154,26 +131,23 @@ export async function buildProductionReportXlsx(r: ProductionReport): Promise<Bu
   }
   if (acc.movements.length) {
     row += 2;
-    tableHeader(ws, row, ["Versement", "Date", "Montant"]);
+    tableHeader(ws, row, ["Versements", "Date", "Montant"]);
     for (const m of acc.movements) {
       row++;
-      text(
-        ws,
-        `A${row}`,
-        MOVEMENT_LABEL[m.kind] +
-          (m.kind === "PAYMENT" && m.advanceAmount > 0 ? ` (dont frais avancés ${m.advanceAmount} €)` : "") +
-          (movementDatesText(m, (n) => `${n} €`) ? ` · ${movementDatesText(m, (n) => `${n} €`)}` : "") +
-          (m.note ? ` — ${m.note}` : ""),
-      );
+      text(ws, `A${row}`, movementShortText(m, (n) => `${n.toLocaleString("fr-FR")} €`));
       text(ws, `B${row}`, format(m.date, "dd/MM/yyyy"));
-      num(ws, `C${row}`, m.kind === "REFUND" || m.kind === "CASH_ADVANCE" ? m.amount : -m.amount, EUR);
+      num(ws, `C${row}`, movementSign(m.kind) * m.amount, EUR);
     }
+    row++;
+    text(ws, `A${row}`, "Total des versements", { bold: true });
+    num(ws, `C${row}`, acc.movements.reduce((s, m) => s + movementSign(m.kind) * m.amount, 0), EUR, true);
+    fillRow(ws, row, SUBTOTAL_BG, 3);
   }
 
   // Frais généraux (section seulement s'il y en a)
   if (p.overheads.length > 0) {
     row += 2;
-    sectionTitle(ws, row, `${3 + extra}. FRAIS GÉNÉRAUX`, 5);
+    sectionTitle(ws, row, "3. FRAIS GÉNÉRAUX", 5);
     tableHeader(ws, row + 1, ["Libellé", "Date", "Montant", "Statut"]);
     row += 2;
     for (const o of p.overheads) {
@@ -225,8 +199,9 @@ function addDates(ws: ExcelJS.Worksheet, r: ProductionReport) {
     ...columns.revenues.map((l) => REPORT_LINE_SHORT[l]),
     ...columns.costs.map((c) => costRowLabel(c, true)),
     ...endHeads(r),
+    "Réglé",
   ];
-  ws.columns = heads.map((_, i) => ({ width: i === 1 ? 30 : 11 }));
+  ws.columns = heads.map((_, i) => ({ width: i === 1 ? 30 : i === heads.length - 1 ? 18 : 11 }));
   text(ws, "A1", `DÉTAIL PAR DATE — ${r.production.name} (${r.production.artist.name})`, { bold: true, size: 13 });
   tableHeader(ws, 3, heads);
   ws.views = [{ state: "frozen", xSplit: 2, ySplit: 3 }];
@@ -262,6 +237,13 @@ function addDates(ws: ExcelJS.Worksheet, r: ProductionReport) {
     const fill = dateFillRate(d);
     num(ws, `E${row}`, fill != null ? fill / 100 : null, "0%");
     moneyCols(d.finance, false);
+    const st = dateSettlement(d, r.account, (n) => `${Math.round(n).toLocaleString("fr-FR")} €`);
+    if (st) {
+      text(ws, cell(heads.length, row), `${SETTLEMENT_ICON[st.state]} ${st.label}`, {
+        color: SETTLEMENT_COLOR[st.state],
+        bold: true,
+      });
+    }
     row++;
   }
   // Fond gris d'abord : la part artiste garde son fond or sur la ligne Total.
@@ -271,6 +253,10 @@ function addDates(ws: ExcelJS.Worksheet, r: ProductionReport) {
   num(ws, `D${row}`, r.audience.paying, INT, true);
   moneyCols(r.finance, true);
 }
+
+/** Pastille de règlement de la part artiste (Stan 2026-12-03). */
+const SETTLEMENT_ICON = { paid: "✓", partial: "◐", due: "○" } as const;
+const SETTLEMENT_COLOR = { paid: "FF047857", partial: "FFB45309", due: "FFB91C1C" } as const;
 
 /** En-têtes des colonnes de fin selon le contrat. */
 function endHeads(r: ProductionReport): string[] {

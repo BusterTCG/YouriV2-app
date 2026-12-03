@@ -590,23 +590,14 @@ describe("Étape 5 — bilans et comptes (cohérence, sans management fees)", ()
     expect(JSON.stringify(r)).not.toMatch(/managementFee|margeNette/i);
   });
 
-  it("bilan : dépenses déjà payées sur dates à venir déduites du solde, hors résultat des dates jouées (Stan 2026-11-02)", async () => {
+  it("bilan : dépenses déjà payées sur dates à venir NI déduites du solde NI au bilan (Stan 2026-12-03)", async () => {
     const { getProductionReport } = await import("@/lib/production-report-server");
     const before = (await getProductionReport(prodId, Date.now()))!;
     const paid = ok<{ id: string }>(await PL.addProductionLine({ dealId: d2, label: "AUTRE", amount: 123 })).id;
-    const open = ok<{ id: string }>(await PL.addProductionLine({ dealId: d2, label: "VHR", amount: 45 })).id;
     await prisma.productionLine.update({ where: { id: paid }, data: { paymentStatus: "PAID" } });
     const r = (await getProductionReport(prodId, Date.now()))!;
-    const ids = r.account.upcomingCostItems.map((e) => e.id);
-    expect(ids).toContain(paid);
-    expect(ids).not.toContain(open);
-    expect(r.paidUpcomingTotal).toBeCloseTo(before.paidUpcomingTotal + 123, 2);
     expect(r.finance.result).toBe(before.finance.result);
-    expect(r.account.upcomingCosts).toBeCloseTo(before.account.upcomingCosts + 123, 2);
-    expect(r.account.balance).toBeCloseTo(
-      before.account.balance - 123 + (r.account.collectionOffset - before.account.collectionOffset),
-      2,
-    );
+    expect(r.account.balance).toBeCloseTo(before.account.balance, 2);
     const { buildProductionReportXlsx } = await import("@/lib/finance/production-report-excel");
     const ExcelJS = (await import("exceljs")).default;
     const wb = new ExcelJS.Workbook();
@@ -615,11 +606,14 @@ describe("Étape 5 — bilans et comptes (cohérence, sans management fees)", ()
     wb.getWorksheet("Bilan d'exploitation")!.eachRow((row) =>
       row.eachCell((c) => texts.push(String(c.value ?? ""))),
     );
-    expect(texts).toContain("2. DÉPENSES DÉJÀ PAYÉES SUR DATES À VENIR");
-    expect(texts).toContain("3. COMPTE ARTISTE");
-    expect(texts).toContain("4. FRAIS GÉNÉRAUX");
+    expect(texts.some((t) => t.includes("DÉJÀ PAYÉES"))).toBe(false);
+    expect(texts).toContain("2. COMPTE ARTISTE");
+    expect(texts).toContain("3. FRAIS GÉNÉRAUX");
+    // Détail par date : colonne « Réglé ».
+    const dates: string[] = [];
+    wb.getWorksheet("Détail par date")!.getRow(3).eachCell((c) => dates.push(String(c.value ?? "")));
+    expect(dates.at(-1)).toBe("Réglé");
     ok(await PL.deleteProductionLine(paid));
-    ok(await PL.deleteProductionLine(open));
   });
 
   it("compte de production d'une date = scalars ; Excel sans management fees", async () => {

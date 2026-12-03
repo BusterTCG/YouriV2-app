@@ -110,7 +110,7 @@ export function Section({ title, children }: { title: string; children: React.Re
   );
 }
 
-const LEFT_COLS = new Set(["Lieu", "Libellé", "Détail", "Statut", "Commentaire", "Poste"]);
+const LEFT_COLS = new Set(["Lieu", "Libellé", "Détail", "Statut", "Commentaire", "Poste", "Versements"]);
 
 export function HeadRow({
   cols,

@@ -264,8 +264,38 @@ export function audienceOf(dates: ProductionDealView[]): AudienceTotals {
   };
 }
 
+/**
+ * Règlement de la part artiste d'une date (Stan 2026-12-03) : pastille du
+ * détail par date. Dates à venir et annulées sans montant : rien à afficher.
+ * Source : statuts dérivés du compte artiste + acomptes versés par date.
+ */
+export type DateSettlement = { state: "paid" | "partial" | "due"; label: string };
+
+export function dateSettlement(
+  d: Pick<ProductionDealView, "id" | "isPast" | "status"> & { finance: Pick<FinanceBlock, "artist"> },
+  account: { statuses: Map<string, string>; paidOnAccount: Record<string, number> },
+  fmt: (n: number) => string,
+): DateSettlement | null {
+  const amount = d.finance.artist;
+  if (!d.isPast || (d.status === "ANNULE" && Math.round(amount) === 0)) return null;
+  if (account.statuses.get(d.id) === "PAID") return { state: "paid", label: "Réglé" };
+  const onAccount = account.paidOnAccount[d.id] ?? 0;
+  if (onAccount > 0) return { state: "partial", label: `Acompte ${fmt(onAccount)}` };
+  return { state: "due", label: amount < 0 ? "Déficit à compenser" : "À payer" };
+}
+
 /** Remplissage d'une date (payants ÷ jauge × représentations). */
 export function dateFillRate(d: ProductionDealView): number | null {
+  // Séances : la jauge peut n'être saisie que sur la séance (Deal.capacity
+  // vide) — on somme payants / jauges des séances qui ont les deux.
+  const sessions = (d.sessions ?? []).filter(
+    (s) => s.capacity != null && s.capacity > 0 && s.paying != null,
+  );
+  if (sessions.length) {
+    const paying = sessions.reduce((n, s) => n + (s.paying ?? 0), 0);
+    const cap = sessions.reduce((n, s) => n + (s.capacity ?? 0), 0);
+    return paying > 0 ? Math.round((paying / cap) * 100) : null;
+  }
   if (!d.capacity || d.paying == null || d.paying <= 0) return null;
   return Math.round((d.paying / (d.capacity * Math.max(d.performances, 1))) * 100);
 }
@@ -317,7 +347,6 @@ export function reportNotes(o: {
   rates: ReportRates;
   upcomingCount?: number;
   unallocatedOverhead?: number;
-  paidUpcomingTotal?: number;
   /** false : pas de frais généraux, note de méthode omise. */
   hasOverhead?: boolean;
 }): string[] {
@@ -347,9 +376,6 @@ export function reportNotes(o: {
       : []),
     ...((o.upcomingCount ?? 0) > 0
       ? [`État à date : seules les dates déjà jouées sont comptées (${o.upcomingCount} date${(o.upcomingCount ?? 0) > 1 ? "s" : ""} à venir non comptée${(o.upcomingCount ?? 0) > 1 ? "s" : ""}).`]
-      : []),
-    ...((o.paidUpcomingTotal ?? 0) !== 0
-      ? ["Dépenses déjà payées sur des dates à venir : déduites du solde artiste. Celles payées par l'artiste s'annulent avec ce qui lui est dû. Une fois la date jouée, elles passent dans son résultat, avec ses recettes."]
       : []),
   ];
 }
