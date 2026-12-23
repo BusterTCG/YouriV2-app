@@ -571,7 +571,7 @@ export function ArtistAccountCard({
                 <div className="flex gap-2 flex-wrap">
                   {(
                     [
-                      ["REFUND", "Règlement du déficit", "solde l'exploitation"],
+                      ["REFUND", "Règlement du déficit", "solde aussi les dates jouées si le compte revient à 0"],
                       ["CASH_ADVANCE", "Avance (virement)", "comble d'abord un déficit, le reste lui est rendu"],
                     ] as const
                   ).map(([k, title, hint]) => (
@@ -651,7 +651,7 @@ export function ArtistAccountCard({
                   ]
                     .filter(Boolean)
                     .join(" + ")
-                    .replace(/^./, (c) => `Verser et ${c}`)
+                    .replace(/^./, (c) => (parseEur(amount) > 0 ? `Verser et ${c}` : c.toUpperCase()))
                 : "Enregistrer"}
             </Button>
             <Button size="sm" variant="ghost" className="h-8" onClick={() => setForm(null)}>

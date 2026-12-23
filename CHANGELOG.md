@@ -6,6 +6,14 @@ Historique des modifications de Youri V2. Format inspiré de [Keep a Changelog](
 
 ---
 
+## [Compte artiste — le règlement du déficit solde les dates] — 2026-12-23
+
+### Fixed
+- Versement de l'artiste « Règlement du déficit » (idem KN) : quand il remet le compte à zéro, les dates jouées encore ouvertes passent **Soldées** (avant, une date en déficit restait « À solder » en attendant une quote-part). Règlement partiel : rien n'est soldé. Supprimer le versement rouvre ces dates.
+- Formulaire de quote-part à 0 € : le bouton indique « Solder 1 date » au lieu de « Verser et solder 1 date ».
+
+---
+
 ## [Production — avance de trésorerie depuis des cachets non payés · statut « Validé »] — 2026-10-16
 
 ### Added

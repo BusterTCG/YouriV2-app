@@ -260,6 +260,23 @@ export async function getArtistAccount(
 }
 
 /**
+ * Dates jouées à solder par un règlement de l'artiste (Stan 2026-12-23) : son
+ * versement remet le compte à zéro → toutes les dates appelables encore
+ * ouvertes (billetterie encaissée ou date en déficit) sont closes. Règlement
+ * partiel ou trop-versé (compte ≠ 0) : aucune.
+ */
+export async function getDatesClosedByRefund(productionId: string, nowMs: number): Promise<string[]> {
+  const [account, deals] = await Promise.all([
+    getArtistAccount(productionId, nowMs),
+    accountDeals(productionId, nowMs),
+  ]);
+  if (Math.round(account.balance) !== 0) return [];
+  return deals
+    .filter((d) => d.isPast && !d.settled && !d.cancelled && (d.collected || d.artistAmount < 0))
+    .map((d) => d.id);
+}
+
+/**
  * Aligne Deal.artistStatus des dates de la production sur le compte artiste
  * (source de vérité) — listes, dashboard et management fees (« dispo pour
  * paiement ») lisent ces statuts.

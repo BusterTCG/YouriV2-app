@@ -16,7 +16,7 @@ import { prisma } from "@/lib/db";
 import { requireUser } from "@/lib/auth/users";
 import { safeAction, type ActionResult } from "@/lib/errors";
 import { logAudit } from "@/lib/audit";
-import { syncArtistStatuses } from "@/lib/finance/artist-account-server";
+import { getDatesClosedByRefund, syncArtistStatuses } from "@/lib/finance/artist-account-server";
 import { ARTIST_MOVEMENT_LABEL } from "@/lib/finance/artist-account";
 import {
   getProductionOverheadAllocation,
@@ -119,6 +119,22 @@ async function linkAdvances(movementId: string, date: Date, adv: Advances) {
   }
 }
 
+/** Solde des dates : quote-part de frais généraux figée à sa valeur actuelle. */
+async function markSettled(productionId: string, dealIds: string[], date: Date, movementId: string | null) {
+  if (dealIds.length === 0) return;
+  const allocation = await getProductionOverheadAllocation(productionId);
+  for (const id of dealIds) {
+    await prisma.deal.update({
+      where: { id },
+      data: {
+        settledAt: date,
+        settledOverheadShare: new Prisma.Decimal(allocation.byDeal.get(id) ?? 0),
+        settledMovementId: movementId,
+      },
+    });
+  }
+}
+
 const Schema = z.object({
   productionId: z.string().min(1),
   kind: z.nativeEnum(ArtistMovementKind),
@@ -193,13 +209,23 @@ export async function addArtistMovement(input: unknown): Promise<ActionResult> {
     if (cashDeals.length) {
       await prisma.dealArtiste.updateMany({ where: { id: { in: cashDeals } }, data: { cashAdvanceId: m.id } });
     }
+    // Règlement du déficit par l'artiste : s'il remet le compte à zéro, il
+    // solde les dates jouées restées ouvertes (Stan 2026-12-23) — sans attendre
+    // une quote-part qui n'existera pas. Le supprimer les rouvre.
+    const closed = d.kind === "REFUND" ? await getDatesClosedByRefund(d.productionId, Date.now()) : [];
+    if (closed.length) {
+      await markSettled(d.productionId, closed, d.date, m.id);
+      await recomputeProductionFinancials(d.productionId);
+    }
     await logAudit({
       entity: "ArtistMovement",
       entityId: m.id,
       action: "create",
       summary: `${MOVEMENT_LABEL[d.kind]} ${amount} €${
         d.kind === "PAYMENT" && advance > 0 ? ` (dont frais avancés ${advance} €)` : ""
-      }${cashDeals.length ? ` (depuis ${cashDeals.length} cachet${cashDeals.length > 1 ? "s" : ""} non payé${cashDeals.length > 1 ? "s" : ""})` : ""}`,
+      }${cashDeals.length ? ` (depuis ${cashDeals.length} cachet${cashDeals.length > 1 ? "s" : ""} non payé${cashDeals.length > 1 ? "s" : ""})` : ""}${
+        closed.length ? ` — ${closed.length} date${closed.length > 1 ? "s" : ""} soldée${closed.length > 1 ? "s" : ""}` : ""
+      }`,
     });
     await after(d.productionId);
   });
@@ -344,18 +370,7 @@ export async function settleDatesWithPayment(input: unknown): Promise<ActionResu
         })),
       });
     }
-    // Quote-part de frais généraux figée à sa valeur actuelle.
-    const allocation = await getProductionOverheadAllocation(d.productionId);
-    for (const deal of deals) {
-      await prisma.deal.update({
-        where: { id: deal.id },
-        data: {
-          settledAt: d.date,
-          settledOverheadShare: new Prisma.Decimal(allocation.byDeal.get(deal.id) ?? 0),
-          settledMovementId: movement?.id ?? null,
-        },
-      });
-    }
+    await markSettled(d.productionId, deals.map((x) => x.id), d.date, movement?.id ?? null);
     await logAudit({
       entity: "Production",
       entityId: d.productionId,

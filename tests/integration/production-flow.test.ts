@@ -591,11 +591,13 @@ describe("Étape 5 — bilans et comptes (cohérence, sans management fees)", ()
   });
 
   it("bilan : dépenses déjà payées sur dates à venir NI déduites du solde NI au bilan (Stan 2026-12-03)", async () => {
+    // Date de référence fixe : d2 (11/12/2026) doit rester « à venir ».
+    const asOf = new Date("2026-12-03T12:00:00Z").getTime();
     const { getProductionReport } = await import("@/lib/production-report-server");
-    const before = (await getProductionReport(prodId, Date.now()))!;
+    const before = (await getProductionReport(prodId, asOf))!;
     const paid = ok<{ id: string }>(await PL.addProductionLine({ dealId: d2, label: "AUTRE", amount: 123 })).id;
     await prisma.productionLine.update({ where: { id: paid }, data: { paymentStatus: "PAID" } });
-    const r = (await getProductionReport(prodId, Date.now()))!;
+    const r = (await getProductionReport(prodId, asOf))!;
     expect(r.finance.result).toBe(before.finance.result);
     expect(r.account.balance).toBeCloseTo(before.account.balance, 2);
     const { buildProductionReportXlsx } = await import("@/lib/finance/production-report-excel");
