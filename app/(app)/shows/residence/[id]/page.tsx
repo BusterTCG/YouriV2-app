@@ -11,7 +11,7 @@ import { SensitiveAmount } from "@/components/dashboard/sensitive-amount";
 import { PrivacyToggle } from "@/components/dashboard/privacy-toggle";
 import { PerformancesCard } from "@/components/shows/performances-card";
 import { ResidencyWizard } from "@/components/shows/residency-wizard";
-import { DeleteResidencyButton, MonthReleve, ResidencyChecklist } from "@/components/shows/residency-month-parts";
+import { DeleteResidencyButton, EditResidencyButton, MonthReleve, ResidencyChecklist } from "@/components/shows/residency-month-parts";
 import { SectionTitle } from "@/components/shows/section-title";
 import { DepositCard } from "@/components/shows/deposit-card";
 import { FillRing } from "@/components/shows/kpi-visuals";
@@ -148,6 +148,7 @@ export default async function ResidencyPage({ params }: Props) {
         </div>
         <div className="flex items-center gap-2 flex-wrap">
           <ResidencyWizard productionId={residency.productionId} residency={{ id, name: residency.name }} />
+          <EditResidencyButton residencyId={id} name={residency.name} />
           <PrivacyToggle />
           <div className="ml-auto">
             <DeleteResidencyButton residencyId={id} name={residency.name} months={deals.length} />

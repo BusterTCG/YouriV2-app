@@ -6,6 +6,13 @@ Historique des modifications de Youri V2. Format inspiré de [Keep a Changelog](
 
 ---
 
+## [Résidence — bouton « Modifier »] — 2026-12-28
+
+### Added
+- Fiche résidence : bouton **Modifier** pour changer son nom (ex. « The Joke 2026 » / « The Joke 2027 »). Les titres des mois suivent, la salle ne change pas.
+
+---
+
 ## [Compte artiste — le règlement du déficit solde les dates] — 2026-12-23
 
 ### Fixed

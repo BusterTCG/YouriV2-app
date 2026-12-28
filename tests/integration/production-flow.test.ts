@@ -314,6 +314,19 @@ describe("Étape 2 — séances et résidences", () => {
     expect(await prisma.deal.count({ where: { residencyId } })).toBe(3);
   });
 
+  it("résidence renommée : les titres des mois suivent, la salle ne change pas", async () => {
+    const before = await prisma.deal.findMany({ where: { residencyId }, select: { id: true, venueName: true } });
+    ok(await R.renameResidency(residencyId, "  Loge Test 2026 "));
+    expect((await prisma.residency.findUnique({ where: { id: residencyId } })).name).toBe("Loge Test 2026");
+    for (const b of before) {
+      const m = await deal(b.id);
+      expect(m.title.endsWith(" @ Loge Test 2026")).toBe(true);
+      expect(m.venueName).toBe(b.venueName);
+    }
+    expect((await R.renameResidency(residencyId, "   ")).ok).toBe(false);
+    ok(await R.renameResidency(residencyId, "Loge Test"));
+  });
+
   it("contrat « Résidences » distinct : seuls les mois de résidence l'appliquent", async () => {
     ok(await P.updateProduction(prodId, { residencyContractSeparate: true }));
     ok(await P.updateProduction(prodId, { residencyCoprodKnPct: 20 }));

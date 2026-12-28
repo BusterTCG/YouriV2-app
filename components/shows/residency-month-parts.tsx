@@ -9,11 +9,20 @@
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Loader2, Trash2 } from "lucide-react";
+import { Loader2, Pencil, Trash2 } from "lucide-react";
 import type { PaymentStatus, VenueDealKind } from "@prisma/client";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { SensitiveAmount } from "@/components/dashboard/sensitive-amount";
 import { upsertProductionLine } from "@/lib/actions/production-lines";
-import { deleteResidency, setResidencyChecklist } from "@/lib/actions/residencies";
+import { deleteResidency, renameResidency, setResidencyChecklist } from "@/lib/actions/residencies";
 import { cn } from "@/lib/utils";
 
 export function MonthReleve({
@@ -152,6 +161,80 @@ export function ResidencyChecklist({
       {pending && <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />}
       {error && <span className="text-xs text-destructive">{error}</span>}
     </div>
+  );
+}
+
+/** Modifier le nom de la résidence (les titres des mois suivent). */
+export function EditResidencyButton({ residencyId, name }: { residencyId: string; name: string }) {
+  const router = useRouter();
+  const [pending, startTransition] = useTransition();
+  const [open, setOpen] = useState(false);
+  const [nextName, setNextName] = useState(name);
+  const [error, setError] = useState<string | null>(null);
+  const trimmed = nextName.trim();
+
+  function openDialog() {
+    setNextName(name);
+    setError(null);
+    setOpen(true);
+  }
+
+  function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (pending || !trimmed) return;
+    if (trimmed === name) {
+      setOpen(false);
+      return;
+    }
+    setError(null);
+    startTransition(async () => {
+      const res = await renameResidency(residencyId, trimmed);
+      if (!res.ok) {
+        setError(res.error);
+        return;
+      }
+      setOpen(false);
+      router.refresh();
+    });
+  }
+
+  return (
+    <>
+      <Button size="sm" variant="outline" onClick={openDialog}>
+        <Pencil className="h-3.5 w-3.5 mr-1.5" />
+        Modifier
+      </Button>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="sm:max-w-md">
+          <form onSubmit={submit} className="space-y-4">
+            <DialogHeader>
+              <DialogTitle>Modifier la résidence</DialogTitle>
+            </DialogHeader>
+            <div className="space-y-1.5">
+              <label htmlFor="residency-name" className="text-sm font-medium">
+                Nom de la résidence
+              </label>
+              <Input
+                id="residency-name"
+                value={nextName}
+                maxLength={120}
+                onChange={(e) => setNextName(e.target.value)}
+              />
+              <p className="text-[11px] text-muted-foreground">
+                Les titres des mois seront mis à jour. La salle ne change pas.
+              </p>
+            </div>
+            {error && <p className="text-xs text-destructive">{error}</p>}
+            <DialogFooter>
+              <Button type="submit" disabled={pending || !trimmed}>
+                {pending && <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />}
+                Enregistrer
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
 
